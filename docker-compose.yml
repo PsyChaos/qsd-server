@@ -1,0 +1,88 @@
+version: '3.8'
+
+services:
+  # HTTP Server
+  qsd-http:
+    build:
+      context: ..
+      dockerfile: qsd-server/Dockerfile
+      target: production
+    container_name: qsd-http-server
+    ports:
+      - "${QSD_HTTP_PORT:-8000}:8000"
+    volumes:
+      - ./logs:/var/log/qsd
+      - ./.env:/app/.env:ro
+    environment:
+      - QSD_ENV=${QSD_ENV:-production}
+      - QSD_DEBUG=${QSD_DEBUG:-false}
+    command: php -S 0.0.0.0:8000 -t public public/router.php
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "php", "-r", "echo 'ok';"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    networks:
+      - qsd-network
+
+  # WebSocket Server
+  qsd-websocket:
+    build:
+      context: ..
+      dockerfile: qsd-server/Dockerfile
+      target: production
+    container_name: qsd-websocket-server
+    ports:
+      - "${QSD_WS_PORT:-9000}:9000"
+    volumes:
+      - ./logs:/var/log/qsd
+      - ./.env:/app/.env:ro
+    environment:
+      - QSD_ENV=${QSD_ENV:-production}
+      - QSD_DEBUG=${QSD_DEBUG:-false}
+      - QSD_WS_HOST=${QSD_WS_HOST:-0.0.0.0}
+      - QSD_WS_PORT=${QSD_WS_PORT:-9000}
+      - QSD_WS_WORKERS=${QSD_WS_WORKERS:-2}
+      - QSD_WS_MAX_CONNECTIONS=${QSD_WS_MAX_CONNECTIONS:-10000}
+    command: php bin/qsd-server-ws
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "php", "-r", "echo 'ok';"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - qsd-http
+    networks:
+      - qsd-network
+
+  # Nginx Reverse Proxy (optional)
+  nginx:
+    image: nginx:alpine
+    container_name: qsd-nginx
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./logs/nginx:/var/log/nginx
+    depends_on:
+      - qsd-http
+      - qsd-websocket
+    restart: unless-stopped
+    networks:
+      - qsd-network
+    profiles:
+      - with-proxy
+
+networks:
+  qsd-network:
+    driver: bridge
+
+volumes:
+  logs:
+    driver: local

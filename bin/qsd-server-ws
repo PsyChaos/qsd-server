@@ -1,0 +1,38 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../vendor/autoload.php';
+
+use App\Resources\UserResource;
+use QSD\Core\Resource\ResourceRegistry;
+use QSD\Server\Server\MemoryDataFetcher;
+use QSD\Server\WebSocket\SwooleWebSocketServer;
+
+// Initialize QSD components
+$resourceRegistry = new ResourceRegistry();
+$userResource = new UserResource();
+$resourceRegistry->register($userResource->toResource());
+
+$dataFetcher = new MemoryDataFetcher();
+
+// Check Swoole availability
+if (!extension_loaded('swoole')) {
+    echo "Error: Swoole extension is required for WebSocket support\n";
+    echo "Install Swoole: sudo pecl install swoole\n";
+    exit(1);
+}
+
+// Parse command line arguments
+$host = $argv[1] ?? '0.0.0.0';
+$port = isset($argv[2]) ? (int)$argv[2] : 9000;
+
+// Create and start WebSocket server
+try {
+    $wsServer = new SwooleWebSocketServer($resourceRegistry, $dataFetcher);
+    $wsServer->start($host, $port);
+} catch (\Throwable $e) {
+    echo "Error starting WebSocket server: {$e->getMessage()}\n";
+    exit(1);
+}

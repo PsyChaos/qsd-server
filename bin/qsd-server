@@ -1,0 +1,137 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../vendor/autoload.php';
+
+use App\Resources\UserResource;
+use QSD\Core\Resource\ResourceRegistry;
+use QSD\Server\Config\Config;
+use QSD\Server\Server\MemoryDataFetcher;
+use QSD\Server\Server\RequestHandler;
+use QSD\Server\Server\ServerFactory;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\OutputInterface;
+
+// Load environment variables
+if (file_exists(__DIR__ . '/../.env')) {
+    $dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/..');
+    $dotenv->load();
+}
+
+// Initialize QSD components
+$resourceRegistry = new ResourceRegistry();
+$userResource = new UserResource();
+$resourceRegistry->register($userResource->toResource());
+
+$dataFetcher = new MemoryDataFetcher();
+$requestHandler = new RequestHandler($resourceRegistry, $dataFetcher);
+
+$config = Config::fromEnv();
+
+// Create console application
+$app = new Application('QSD Server', '1.0.0');
+
+// Start command
+$start = new Command('start');
+$start->setDescription('Start the QSD HTTP server');
+$start->addOption('host', null, InputOption::VALUE_OPTIONAL, 'Server host', $config->get('server.host'));
+$start->addOption('port', 'p', InputOption::VALUE_OPTIONAL, 'Server port', $config->get('server.port'));
+$start->setCode(function (InputInterface $input, OutputInterface $output) use ($requestHandler, $config) {
+    $host = $input->getOption('host');
+    $port = (int) $input->getOption('port');
+
+    $output->writeln('<info>Starting QSD Server...</info>');
+    $output->writeln(sprintf('Server type: <comment>%s</comment>', ServerFactory::getServerType()));
+    
+    $server = ServerFactory::create($requestHandler, [
+        'worker_num' => $config->get('server.workers'),
+        'max_coroutine' => $config->get('server.max_coroutines'),
+    ]);
+
+    $server->start($host, $port);
+
+    return Command::SUCCESS;
+});
+$app->add($start);
+
+// Stop command
+$stop = new Command('stop');
+$stop->setDescription('Stop the QSD HTTP server');
+$stop->setCode(function (InputInterface $input, OutputInterface $output) use ($requestHandler) {
+    $output->writeln('<info>Stopping QSD Server...</info>');
+
+    if (!ServerFactory::isSwooleAvailable()) {
+        $output->writeln('<error>Stop command only works with Swoole server</error>');
+        return Command::FAILURE;
+    }
+
+    $server = ServerFactory::create($requestHandler);
+    
+    if (!$server->isRunning()) {
+        $output->writeln('<comment>Server is not running</comment>');
+        return Command::SUCCESS;
+    }
+
+    $server->stop();
+    $output->writeln('<info>Server stopped successfully</info>');
+
+    return Command::SUCCESS;
+});
+$app->add($stop);
+
+// Reload command
+$reload = new Command('reload');
+$reload->setDescription('Reload the QSD HTTP server (restart workers)');
+$reload->setCode(function (InputInterface $input, OutputInterface $output) use ($requestHandler) {
+    $output->writeln('<info>Reloading QSD Server...</info>');
+
+    if (!ServerFactory::isSwooleAvailable()) {
+        $output->writeln('<error>Reload command only works with Swoole server</error>');
+        return Command::FAILURE;
+    }
+
+    $server = ServerFactory::create($requestHandler);
+    
+    if (!$server->isRunning()) {
+        $output->writeln('<error>Server is not running</error>');
+        return Command::FAILURE;
+    }
+
+    $server->reload();
+    $output->writeln('<info>Server reloaded successfully</info>');
+
+    return Command::SUCCESS;
+});
+$app->add($reload);
+
+// Status command
+$status = new Command('status');
+$status->setDescription('Check server status');
+$status->setCode(function (InputInterface $input, OutputInterface $output) use ($requestHandler) {
+    $server = ServerFactory::create($requestHandler);
+    
+    if ($server->isRunning()) {
+        $output->writeln('<info>Server is running</info>');
+        
+        $stats = $server->getStats();
+        if (!empty($stats)) {
+            $output->writeln('');
+            $output->writeln('<comment>Statistics:</comment>');
+            foreach ($stats as $key => $value) {
+                $output->writeln(sprintf('  %s: %s', $key, $value));
+            }
+        }
+    } else {
+        $output->writeln('<comment>Server is not running</comment>');
+    }
+
+    return Command::SUCCESS;
+});
+$app->add($status);
+
+$app->run();

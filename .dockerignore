@@ -1,0 +1,53 @@
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+docker/
+
+# Documentation
+*.md
+docs/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Tests
+tests/
+phpunit.xml
+.phpunit.result.cache
+
+# Development
+.env.local
+.env.development
+.env.*.local
+
+# Composer
+vendor/
+composer.phar
+
+# Temporary files
+tmp/
+temp/
+cache/
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+.travis.yml
